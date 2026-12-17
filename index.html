@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Daily risk position sizer</title>
+<meta name="claude:search" content="A lot size calculator for XAUUSD gold, US oil and BTCUSD trades. Enter your risk limits, entry and stop to get the position size that fits the day’s remaining risk.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#eef1f4;--card:#fff;--ink:#17222e;--mute:#566575;--line:#c9d2db;--a:#8a6400;--bad:#b3261e;color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#111a24;--card:#1a2633;--ink:#e8eef4;--mute:#9db0c2;--line:#34475a;--a:#e3b341;--bad:#ff8a80;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#111a24;--card:#1a2633;--ink:#e8eef4;--mute:#9db0c2;--line:#34475a;--a:#e3b341;--bad:#ff8a80;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+main{max-width:460px;margin:auto;padding:16px}h1{font-size:20px;margin:4px 0 12px}h2{font-size:15px;margin:18px 0 8px}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:10px}label{font-size:13px;color:var(--mute);display:block}
+input,select,button{font:inherit;width:100%;padding:9px;margin-top:3px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
+.t{display:flex;gap:6px}.t button[aria-pressed="true"]{border:2px solid var(--a);color:var(--a);font-weight:700}
+#out{background:var(--card);border-left:6px solid var(--a);padding:14px;margin-top:16px;border-radius:6px;font-variant-numeric:tabular-nums}
+#lot{font-size:44px;font-weight:700;color:var(--a)}#lot.no{color:var(--bad);font-size:26px}
+p{margin:6px 0}small{color:var(--mute)}
+</style></head><body><main>
+<h1>Position sizer</h1>
+<div class="t" id="tabs"></div>
+<div class="g" style="margin-top:10px">
+<label>Entry price<input id="entry" type="number" step="any" inputmode="decimal"></label>
+<label>Stop-loss price<input id="stop" type="number" step="any" inputmode="decimal"></label>
+</div>
+<div id="out" aria-live="polite"></div>
+<h2>Today</h2>
+<div class="g">
+<label>Lost today, $<input id="used" type="number" min="0" step="any"></label>
+<label>My daily loss limit, $<input id="day" type="number" min="0" step="any"></label>
+<label>Max risk per trade, $<input id="risk" type="number" min="0" step="any"></label>
+<label>Firm daily limit, $<input id="firm" type="number" min="0" step="any"></label>
+</div>
+<h2>Contract (check in MT5 → Specification)</h2>
+<div class="g">
+<label>Units in 1 lot<input id="size" type="number" min="0" step="any"></label>
+<label>Commission per lot, round trip, $<input id="com" type="number" min="0" step="any"></label>
+</div>
+<p><small>“Lost today” clears at 00:00 platform time (UTC+3), 1:00 am in Oman. Include open trades’ risk in it. Spread gaps and slippage can make the real loss bigger.</small></p>
+</main><script>
+const I={XAUUSD:['Gold',100],USOIL:['US oil',1000],BTCUSD:['Bitcoin',1]};
+const today=()=>new Date(Date.now()+3*36e5).toISOString().slice(0,10);
+let s={sym:'XAUUSD',day:45,risk:15,firm:200,used:0,date:today(),c:{}};
+try{Object.assign(s,JSON.parse(localStorage.getItem('sizer'))||{})}catch(e){}
+const $=id=>document.getElementById(id),num=id=>parseFloat($(id).value)||0;
+const con=()=>s.c[s.sym]||(s.c[s.sym]={size:I[s.sym][1],com:0});
+function fill(){for(const k of['day','risk','firm','used'])$(k).value=s[k];$('size').value=con().size;$('com').value=con().com;
+$('tabs').innerHTML='';for(const k in I){const b=document.createElement('button');b.textContent=I[k][0];b.setAttribute('aria-pressed',k===s.sym);
+b.onclick=()=>{s.sym=k;$('entry').value=$('stop').value='';fill();calc()};$('tabs').append(b)}}
+function calc(){
+if(s.date!==today()){s.date=today();s.used=0;$('used').value=0}
+for(const k of['day','risk','firm','used'])s[k]=num(k);con().size=num('size');con().com=num('com');
+try{localStorage.setItem('sizer',JSON.stringify(s))}catch(e){}
+const limit=Math.min(s.day,s.firm),left=Math.max(0,limit-s.used),budget=Math.min(s.risk,left);
+const d=Math.abs(num('entry')-num('stop')),per=d*con().size+con().com;
+const o=$('out'),info=`<p>Left today: <b>$${left.toFixed(2)}</b> of $${limit.toFixed(2)}</p>`;
+if(!left){o.innerHTML='<div id="lot" class="no">Stop trading for today</div>'+info;return}
+if(!num('entry')||!num('stop')||!d||!con().size){o.innerHTML='<p>Enter entry and stop-loss prices to get your lot size.</p>'+info;return}
+const lots=Math.floor(budget/per*100+1e-7)/100;
+if(lots<.01){o.innerHTML=`<div id="lot" class="no">Skip this trade</div><p>0.01 lot would risk $${(per/100).toFixed(2)}, above your $${budget.toFixed(2)} budget.</p>`+info;return}
+const loss=lots*per;
+o.innerHTML=`<div id="lot">${lots.toFixed(2)} lots</div><p>${num('stop')<num('entry')?'Buy':'Sell'}, stop distance ${+d.toFixed(2)}</p><p>Loss if stopped: <b>$${loss.toFixed(2)}</b></p><p>Trades of this size left today: ${Math.floor(left/loss+1e-7)}</p>`+info}
+fill();calc();document.addEventListener('input',calc);
+</script></body></html>
